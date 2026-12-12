@@ -1,7 +1,7 @@
 import os
 import secrets
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 
 from flask import Flask, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -17,6 +17,58 @@ app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 # ------------------------------------------------------------------ #
 # Template filters                                                    #
 # ------------------------------------------------------------------ #
+
+# ------------------------------------------------------------------ #
+# Dates and ranges                                                    #
+# ------------------------------------------------------------------ #
+
+# Spendly's users are in India; use IST (no daylight saving) for "today".
+IST = timezone(timedelta(hours=5, minutes=30))
+
+RANGE_LABELS = {
+    "all": "All time",
+    "this_month": "This month",
+    "last_month": "Last month",
+    "last_30": "Last 30 days",
+    "custom": "Custom",
+}
+
+
+def today_ist():
+    return datetime.now(IST).date()
+
+
+def add_months(d, n):
+    """First day of the month n months after (or before, if negative) d's month."""
+    years, month0 = divmod(d.month - 1 + n, 12)
+    return date(d.year + years, month0 + 1, 1)
+
+
+def resolve_range(args):
+    """Turn query args into (range_key, start, end, error). start/end may be None."""
+    key = args.get("range", "all")
+    today = today_ist()
+    month_start = today.replace(day=1)
+
+    if key == "this_month":
+        return key, month_start, add_months(today, 1) - timedelta(days=1), None
+    if key == "last_month":
+        return key, add_months(today, -1), month_start - timedelta(days=1), None
+    if key == "last_30":
+        return key, today - timedelta(days=29), today, None
+    if key == "custom":
+        try:
+            start = date.fromisoformat(args["start"]) if args.get("start") else None
+            end = date.fromisoformat(args["end"]) if args.get("end") else None
+        except ValueError:
+            return "all", None, None, "Please enter valid dates."
+        if start and end and start > end:
+            return "all", None, None, "The start date must be on or before the end date."
+        if not start and not end:
+            return "all", None, None, None
+        return key, start, end, None
+    return "all", None, None, None
+
 
 @app.template_filter("inr")
 def format_inr(value):
@@ -37,7 +89,9 @@ def format_inr(value):
 
 @app.template_filter("datefmt")
 def format_date(value, fmt="%d %b %Y"):
-    """Format an ISO date or datetime string, e.g. '2026-12-06' -> '06 Dec 2026'."""
+    """Format a date, or an ISO date/datetime string, e.g. '2026-12-06' -> '06 Dec 2026'."""
+    if isinstance(value, date):
+        return value.strftime(fmt)
     return datetime.strptime(value[:10], "%Y-%m-%d").strftime(fmt)
 
 # Create tables on startup (no-op if they already exist).
@@ -125,6 +179,15 @@ def profile():
     if not user_id:
         return redirect(url_for("login"))
 
+    range_key, start, end, range_error = resolve_range(request.args)
+    where, params = "user_id = ?", [user_id]
+    if start:
+        where += " AND date >= ?"
+        params.append(start.isoformat())
+    if end:
+        where += " AND date <= ?"
+        params.append(end.isoformat())
+
     conn = get_db()
     try:
         user = conn.execute(
@@ -134,20 +197,23 @@ def profile():
             session.clear()
             return redirect(url_for("login"))
 
+        has_any = conn.execute(
+            "SELECT 1 FROM expenses WHERE user_id = ? LIMIT 1", (user_id,)
+        ).fetchone() is not None
         totals = conn.execute(
-            "SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total"
-            " FROM expenses WHERE user_id = ?",
-            (user_id,),
+            f"SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total"
+            f" FROM expenses WHERE {where}",
+            params,
         ).fetchone()
         categories = conn.execute(
-            "SELECT category, SUM(amount) AS total FROM expenses WHERE user_id = ?"
-            " GROUP BY category ORDER BY total DESC",
-            (user_id,),
+            f"SELECT category, SUM(amount) AS total FROM expenses WHERE {where}"
+            f" GROUP BY category ORDER BY total DESC",
+            params,
         ).fetchall()
-        recent = conn.execute(
-            "SELECT date, description, category, amount FROM expenses"
-            " WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT 10",
-            (user_id,),
+        expenses = conn.execute(
+            f"SELECT date, description, category, amount FROM expenses"
+            f" WHERE {where} ORDER BY date DESC, id DESC LIMIT 100",
+            params,
         ).fetchall()
     finally:
         conn.close()
@@ -155,10 +221,16 @@ def profile():
     return render_template(
         "profile.html",
         user=user,
+        has_any=has_any,
         total=totals["total"],
         expense_count=totals["count"],
         categories=categories,
-        recent=recent,
+        expenses=expenses,
+        range_key=range_key,
+        range_labels=RANGE_LABELS,
+        start=start,
+        end=end,
+        range_error=range_error,
     )
 
 

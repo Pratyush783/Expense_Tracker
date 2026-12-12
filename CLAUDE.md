@@ -11,8 +11,11 @@ Treat these stubs as the assignment, not as bugs. The step numbering referenced 
 | Step | Scope |
 |---|---|
 | 1 | `database/db.py` — `get_db()`, `init_db()`, `seed_db()` |
+| 2 | `/register` and `/login` POST handlers |
 | 3 | `/logout` |
 | 4 | `/profile` |
+| 5 | Date-range filter on `/profile` (presets + custom from/to) |
+| 6 | Monthly summary on `/profile` (last 6 months, click to filter) |
 | 7 | `/expenses/add` |
 | 8 | `/expenses/<id>/edit` |
 | 9 | `/expenses/<id>/delete` |

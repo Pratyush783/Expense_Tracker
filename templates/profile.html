@@ -16,6 +16,33 @@
         <a href="{{ url_for('add_expense') }}" class="btn-primary">+ Add expense</a>
     </div>
 
+    {% if has_any %}
+    <div class="filter-bar">
+        <div class="filter-presets">
+            {% for key, label in range_labels.items() if key != "custom" %}
+            <a href="{{ url_for('profile', range=key) }}"
+               class="filter-pill{% if key == range_key %} active{% endif %}">{{ label }}</a>
+            {% endfor %}
+        </div>
+        <form class="filter-custom{% if range_key == 'custom' %} active{% endif %}"
+              method="GET" action="{{ url_for('profile') }}">
+            <input type="hidden" name="range" value="custom">
+            <label>From
+                <input type="date" name="start" class="form-input"
+                       value="{{ start.isoformat() if start and range_key == 'custom' else '' }}">
+            </label>
+            <label>To
+                <input type="date" name="end" class="form-input"
+                       value="{{ end.isoformat() if end and range_key == 'custom' else '' }}">
+            </label>
+            <button type="submit" class="btn-ghost">Apply</button>
+        </form>
+    </div>
+    {% if range_error %}
+    <div class="auth-error">{{ range_error }}</div>
+    {% endif %}
+    {% endif %}
+
     <div class="stat-grid">
         <div class="stat-card">
             <span class="stat-label">Total spent</span>
@@ -31,7 +58,19 @@
         </div>
     </div>
 
-    {% if expense_count %}
+    {% if not has_any %}
+    <div class="panel empty-state">
+        <h2 class="panel-title">No expenses yet</h2>
+        <p>Log your first expense to see where your money goes.</p>
+        <a href="{{ url_for('add_expense') }}" class="btn-primary">+ Add your first expense</a>
+    </div>
+    {% elif not expense_count %}
+    <div class="panel empty-state">
+        <h2 class="panel-title">No expenses in this period</h2>
+        <p>Try a different date range.</p>
+        <a href="{{ url_for('profile', range='all') }}" class="btn-ghost">Show all time</a>
+    </div>
+    {% else %}
     <div class="profile-grid">
 
         <div class="panel">
@@ -53,7 +92,16 @@
         </div>
 
         <div class="panel">
-            <h2 class="panel-title">Recent expenses</h2>
+            <h2 class="panel-title">
+                Expenses
+                <span class="panel-subtitle">
+                    {% if range_key == "custom" %}
+                        {{ start | datefmt if start else "Beginning" }} – {{ end | datefmt if end else "today" }}
+                    {% else %}
+                        {{ range_labels[range_key] }}
+                    {% endif %}
+                </span>
+            </h2>
             <table class="expense-table">
                 <thead>
                     <tr>
@@ -64,7 +112,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {% for e in recent %}
+                    {% for e in expenses %}
                     <tr>
                         <td class="nowrap">{{ e.date | datefmt }}</td>
                         <td>{{ e.description or "—" }}</td>
@@ -74,14 +122,11 @@
                     {% endfor %}
                 </tbody>
             </table>
+            {% if expense_count > expenses | length %}
+            <p class="table-note">Showing the latest {{ expenses | length }} of {{ expense_count }}. Narrow the date range to see older ones.</p>
+            {% endif %}
         </div>
 
-    </div>
-    {% else %}
-    <div class="panel empty-state">
-        <h2 class="panel-title">No expenses yet</h2>
-        <p>Log your first expense to see where your money goes.</p>
-        <a href="{{ url_for('add_expense') }}" class="btn-primary">+ Add your first expense</a>
     </div>
     {% endif %}
 
