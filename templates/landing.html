@@ -17,8 +17,13 @@
             one transaction at a time.
         </p>
         <div class="hero-actions">
+            {% if session.user_id %}
+            <a href="{{ url_for('profile') }}" class="btn-primary">Go to your dashboard</a>
+            <a href="{{ url_for('add_expense') }}" class="btn-ghost">+ Add expense</a>
+            {% else %}
             <a href="{{ url_for('register') }}" class="btn-primary">Start tracking free</a>
             <a href="{{ url_for('login') }}" class="btn-ghost">Sign in</a>
+            {% endif %}
         </div>
     </div>
     <div class="hero-visual">
@@ -83,9 +88,15 @@
 
 <section class="cta-section">
     <div class="cta-inner">
+        {% if session.user_id %}
+        <h2 class="cta-title">Spent something today?</h2>
+        <p class="cta-body">Log it now while you remember — it takes a few seconds.</p>
+        <a href="{{ url_for('add_expense') }}" class="btn-primary">Add an expense</a>
+        {% else %}
         <h2 class="cta-title">Ready to take control?</h2>
         <p class="cta-body">Join thousands of people who track their expenses with Spendly.</p>
         <a href="{{ url_for('register') }}" class="btn-primary">Create free account</a>
+        {% endif %}
     </div>
 </section>
 
