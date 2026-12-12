@@ -1,6 +1,11 @@
 from flask import Flask, render_template
 
+from database.db import init_db, seed_db
+
 app = Flask(__name__)
+
+# Create tables on startup (no-op if they already exist).
+init_db()
 
 
 # ------------------------------------------------------------------ #
@@ -52,4 +57,6 @@ def delete_expense(id):
 
 
 if __name__ == "__main__":
+    # Demo data only for the local dev server, never in production.
+    seed_db()
     app.run(debug=True, port=5001)
