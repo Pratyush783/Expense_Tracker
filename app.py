@@ -70,6 +70,37 @@ def resolve_range(args):
     return "all", None, None, None
 
 
+def monthly_summary(conn, user_id, today, months=6):
+    """Totals for the last `months` calendar months (oldest first), including empty ones."""
+    first = add_months(today, -(months - 1))
+    rows = conn.execute(
+        "SELECT substr(date, 1, 7) AS ym, SUM(amount) AS total FROM expenses"
+        " WHERE user_id = ? AND date >= ? AND date < ? GROUP BY ym",
+        (user_id, first.isoformat(), add_months(today, 1).isoformat()),
+    ).fetchall()
+    by_month = {r["ym"]: r["total"] for r in rows}
+
+    result = []
+    for i in range(months):
+        start = add_months(first, i)
+        result.append({
+            "start": start,
+            "end": add_months(start, 1) - timedelta(days=1),
+            "total": by_month.get(start.strftime("%Y-%m"), 0),
+        })
+    peak = max(m["total"] for m in result)
+    for m in result:
+        m["pct"] = round(m["total"] / peak * 100, 1) if peak else 0
+
+    this_month, last_month = result[-1]["total"], result[-2]["total"]
+    change = round((this_month - last_month) / last_month * 100) if last_month else None
+    return {
+        "months": result,
+        "average": sum(m["total"] for m in result) / months,
+        "change": change,
+    }
+
+
 @app.template_filter("inr")
 def format_inr(value):
     """Format a number as Indian rupees, e.g. 123456.5 -> '₹1,23,456.50'."""
@@ -215,6 +246,7 @@ def profile():
             f" WHERE {where} ORDER BY date DESC, id DESC LIMIT 100",
             params,
         ).fetchall()
+        summary = monthly_summary(conn, user_id, today_ist()) if has_any else None
     finally:
         conn.close()
 
@@ -231,6 +263,7 @@ def profile():
         start=start,
         end=end,
         range_error=range_error,
+        summary=summary,
     )
 
 

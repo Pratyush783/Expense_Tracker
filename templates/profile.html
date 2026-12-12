@@ -58,6 +58,38 @@
         </div>
     </div>
 
+    {% if summary %}
+    <div class="panel month-panel">
+        <div class="month-header">
+            <h2 class="panel-title">Last 6 months</h2>
+            <p class="month-stats">
+                Avg {{ summary.average | inr }} / month
+                {% if summary.change is not none %}
+                · This month is
+                <span class="{{ 'change-up' if summary.change > 0 else 'change-down' }}">
+                    {{ "↑" if summary.change > 0 else "↓" if summary.change < 0 else "" }}{{ summary.change | abs }}%
+                </span>
+                vs last month
+                {% endif %}
+            </p>
+        </div>
+        <div class="month-chart">
+            {% for m in summary.months %}
+            {% set selected = start == m.start and end == m.end %}
+            <a class="month-col{% if selected %} active{% endif %}"
+               href="{{ url_for('profile', range='custom', start=m.start.isoformat(), end=m.end.isoformat()) }}"
+               title="{{ m.start | datefmt('%B %Y') }}: {{ m.total | inr }}">
+                <span class="month-amt">{{ m.total | inr if m.total else "" }}</span>
+                <span class="month-track">
+                    <span class="month-bar" style="height: {{ m.pct }}%"></span>
+                </span>
+                <span class="month-label">{{ m.start | datefmt('%b') }}</span>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     {% if not has_any %}
     <div class="panel empty-state">
         <h2 class="panel-title">No expenses yet</h2>

@@ -669,6 +669,59 @@ a { color: inherit; text-decoration: none; }
 .panel-subtitle { font-weight: 400; color: var(--ink-muted); font-size: 0.85rem; margin-left: 0.4rem; }
 
 .table-note { margin-top: 1rem; font-size: 0.8rem; color: var(--ink-muted); }
+
+.month-panel { margin-bottom: 1.5rem; }
+
+.month-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+
+.month-stats { font-size: 0.85rem; color: var(--ink-muted); margin-bottom: 1.25rem; }
+.change-up { color: var(--danger); font-weight: 600; }
+.change-down { color: var(--accent); font-weight: 600; }
+
+.month-chart {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 0.75rem;
+    align-items: end;
+}
+
+.month-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.5rem 0.25rem;
+    border-radius: var(--radius-sm);
+    text-decoration: none;
+    transition: background 0.2s;
+}
+
+.month-col:hover { background: var(--paper-warm); }
+.month-col.active { background: var(--accent-light); }
+
+.month-amt { font-size: 0.75rem; font-weight: 500; color: var(--ink-muted); min-height: 1em; white-space: nowrap; }
+
+.month-track {
+    display: flex;
+    align-items: flex-end;
+    width: 100%;
+    max-width: 48px;
+    height: 120px;
+    background: var(--border-soft);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+
+.month-bar { display: block; width: 100%; background: var(--accent); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.month-col.active .month-bar { background: var(--accent-2); }
+
+.month-label { font-size: 0.8rem; font-weight: 500; color: var(--ink-soft); }
 .empty-state p { color: var(--ink-muted); margin-bottom: 1.5rem; }
 
 /* ------------------------------------------------------------------ */
@@ -699,5 +752,8 @@ a { color: inherit; text-decoration: none; }
     .stat-grid { grid-template-columns: 1fr; }
     .category-row { grid-template-columns: 80px 1fr 80px; }
     .filter-custom { width: 100%; }
+    .month-chart { gap: 0.25rem; }
+    .month-amt { font-size: 0.65rem; }
+    .month-track { height: 90px; }
     .expense-table th:nth-child(3), .expense-table td:nth-child(3) { display: none; }
 }
