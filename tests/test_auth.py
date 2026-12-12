@@ -91,3 +91,33 @@ def test_login_failure_shows_generic_error(client, email, password):
 def test_get_pages_still_render(client):
     assert client.get("/register").status_code == 200
     assert client.get("/login").status_code == 200
+
+
+def test_logout_clears_session_and_redirects_home(client):
+    register(client)
+    resp = client.get("/logout")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/")
+    with client.session_transaction() as sess:
+        assert "user_id" not in sess
+
+
+def test_logout_when_not_logged_in_is_harmless(client):
+    resp = client.get("/logout")
+    assert resp.status_code == 302
+
+
+def test_nav_reflects_login_state(client):
+    logged_out = 'class="nav-cta">Get started'
+    logged_in = 'class="nav-cta">Log out'
+
+    html = client.get("/").get_data(as_text=True)
+    assert logged_out in html and logged_in not in html
+
+    register(client)
+    html = client.get("/").get_data(as_text=True)
+    assert logged_in in html and "Hi, Asha Rao" in html and logged_out not in html
+
+    client.get("/logout")
+    html = client.get("/").get_data(as_text=True)
+    assert logged_out in html and logged_in not in html
