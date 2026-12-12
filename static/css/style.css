@@ -474,6 +474,31 @@ select.form-input {
 
 .form-group .optional { font-weight: 400; color: var(--ink-faint); }
 
+.link-danger { color: var(--danger) !important; }
+
+.sr-only {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+.expense-table .row-action { text-align: right; white-space: nowrap; padding-left: 0; }
+.expense-table .row-action a { font-size: 0.8rem; font-weight: 500; color: var(--accent); }
+.expense-table .row-action a:hover { text-decoration: underline; }
+
+.delete-summary {
+    background: var(--paper);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius-sm);
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.5rem;
+}
+
+.delete-summary .delete-amount { font-family: var(--font-display); font-size: 1.75rem; color: var(--ink); }
+.delete-summary p { color: var(--ink-muted); font-size: 0.875rem; margin-top: 0.25rem; }
+
+.btn-submit.btn-danger { background: var(--danger); }
+.btn-submit.btn-danger:hover { background: #a93226; }
+
 .btn-submit {
     width: 100%;
     padding: 0.7rem;

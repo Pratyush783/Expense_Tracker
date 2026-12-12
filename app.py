@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
-from flask import Flask, redirect, render_template, request, session, url_for
+from flask import Flask, abort, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.db import get_db, init_db, seed_db
@@ -165,6 +165,26 @@ def parse_expense_form(form):
     }, None
 
 
+def get_own_expense(conn, expense_id):
+    """Fetch an expense belonging to the logged-in user, or 404.
+
+    Other users' expenses also 404, so their existence isn't revealed.
+    """
+    expense = conn.execute(
+        "SELECT id, amount, category, date, description FROM expenses"
+        " WHERE id = ? AND user_id = ?",
+        (expense_id, session["user_id"]),
+    ).fetchone()
+    if expense is None:
+        abort(404)
+    return expense
+
+
+def amount_for_input(amount):
+    """1234.5 -> '1234.5', 450.0 -> '450' (for pre-filling the amount field)."""
+    return f"{amount:.2f}".rstrip("0").rstrip(".")
+
+
 @app.template_filter("inr")
 def format_inr(value):
     """Format a number as Indian rupees, e.g. 123456.5 -> '₹1,23,456.50'."""
@@ -306,7 +326,7 @@ def profile():
             params,
         ).fetchall()
         expenses = conn.execute(
-            f"SELECT date, description, category, amount FROM expenses"
+            f"SELECT id, date, description, category, amount FROM expenses"
             f" WHERE {where} ORDER BY date DESC, id DESC LIMIT 100",
             params,
         ).fetchall()
@@ -337,14 +357,15 @@ def add_expense():
     today = today_ist().isoformat()
     if request.method == "GET":
         return render_template(
-            "expense_form.html", form={"date": today}, categories=CATEGORIES, today=today
+            "expense_form.html", form={"date": today}, categories=CATEGORIES, today=today,
+            expense_id=None,
         )
 
     values, error = parse_expense_form(request.form)
     if error:
         return render_template(
             "expense_form.html", form=request.form, categories=CATEGORIES,
-            today=today, error=error,
+            today=today, error=error, expense_id=None,
         )
 
     conn = get_db()
@@ -365,18 +386,65 @@ def add_expense():
     return redirect(url_for("profile"))
 
 
-# ------------------------------------------------------------------ #
-# Placeholder routes — students will implement these                  #
-# ------------------------------------------------------------------ #
-
-@app.route("/expenses/<int:id>/edit")
+@app.route("/expenses/<int:id>/edit", methods=["GET", "POST"])
+@login_required
 def edit_expense(id):
-    return "Edit expense — coming in Step 8"
+    today = today_ist().isoformat()
+    conn = get_db()
+    try:
+        expense = get_own_expense(conn, id)
+
+        if request.method == "GET":
+            form = {
+                "amount": amount_for_input(expense["amount"]),
+                "category": expense["category"],
+                "date": expense["date"],
+                "description": expense["description"] or "",
+            }
+            return render_template(
+                "expense_form.html", form=form, categories=CATEGORIES,
+                today=today, expense_id=id,
+            )
+
+        values, error = parse_expense_form(request.form)
+        if error:
+            return render_template(
+                "expense_form.html", form=request.form, categories=CATEGORIES,
+                today=today, error=error, expense_id=id,
+            )
+
+        conn.execute(
+            "UPDATE expenses SET amount = ?, category = ?, date = ?, description = ?"
+            " WHERE id = ? AND user_id = ?",
+            (values["amount"], values["category"], values["date"],
+             values["description"], id, session["user_id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return redirect(url_for("profile"))
 
 
-@app.route("/expenses/<int:id>/delete")
+@app.route("/expenses/<int:id>/delete", methods=["GET", "POST"])
+@login_required
 def delete_expense(id):
-    return "Delete expense — coming in Step 9"
+    conn = get_db()
+    try:
+        expense = get_own_expense(conn, id)
+
+        # GET only shows a confirmation page; deleting requires the form's POST.
+        if request.method == "GET":
+            return render_template("delete_expense.html", expense=expense)
+
+        conn.execute(
+            "DELETE FROM expenses WHERE id = ? AND user_id = ?", (id, session["user_id"])
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return redirect(url_for("profile"))
 
 
 if __name__ == "__main__":

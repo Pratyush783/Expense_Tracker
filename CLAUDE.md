@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project context
 
-"Spendly" — a Flask expense tracker built as a **guided, step-by-step teaching project**. Much of the codebase is intentionally unimplemented: `database/db.py` is a comment-only stub, several routes in `app.py` return placeholder strings labeled "coming in Step N", and `static/js/main.js` is empty by design.
+"Spendly" — a Flask expense tracker built as a **guided, step-by-step teaching project**. Steps 1–9 below are all implemented; `static/js/main.js` is still empty by design (every page works without JavaScript).
 
-Treat these stubs as the assignment, not as bugs. The step numbering referenced in the code:
+The step numbering used in commits and code:
 
 | Step | Scope |
 |---|---|
@@ -42,11 +42,14 @@ Single-module Flask app — no blueprints, no app factory, no ORM. `app.py` hold
 - **`database/` is a package** (`__init__.py` present) so routes import as `from database.db import get_db`. Per the stub's contract, `get_db()` must return a SQLite connection with `row_factory` set and foreign keys enabled; `init_db()` uses `CREATE TABLE IF NOT EXISTS`. The DB file is `expense_tracker.db` at the repo root (gitignored).
 - **Templates** all extend `base.html`, which owns the nav, footer, Google Fonts links, and the `title` / `head` / `content` / `scripts` blocks. New pages should extend it rather than emit their own `<html>`.
 - **Form error convention:** auth templates render `{% if error %}<div class="auth-error">{{ error }}</div>{% endif %}`. POST handlers should re-render the template with `error=...` rather than flashing or redirecting.
-- **Forms POST to hardcoded paths** (e.g. `action="/register"`), while links use `url_for`. Routes currently only declare GET — adding `methods=["GET", "POST"]` is part of implementing auth.
+- **Forms POST to their own route.** The auth forms use hardcoded paths (e.g. `action="/register"`); the expense forms use `url_for` because the edit URL contains the expense id.
+- **Expense routes** use the `login_required` decorator, validate input with `parse_expense_form()`, and load records with `get_own_expense()`, which 404s for other users' expenses. Deleting is POST-only; a GET to `/expenses/<id>/delete` just shows a confirmation page.
+- **Dates use IST** via `today_ist()`, not the server clock (Azure runs in UTC). Tests pin it with `monkeypatch.setattr(app, "today_ist", ...)`.
+- **Config comes from environment variables:** `DATABASE_PATH` (default: `expense_tracker.db` at the repo root) and `SECRET_KEY` (random per process if unset, which logs everyone out on restart).
 - `werkzeug.security`'s `generate_password_hash` / `check_password_hash` is the intended hashing path (Werkzeug is already a pinned dependency).
 
 ## Conventions
 
 - Dependencies are **exactly pinned** in `requirements.txt`; keep them pinned when adding.
-- `app.py` uses banner comments (`# ---- #`) to separate implemented routes from placeholder ones. Move a route out of the placeholder section as you implement it.
+- `app.py` uses banner comments (`# ---- #`) to group code: date helpers, expense helpers, template filters, routes.
 - Copy is India-oriented ("Track every rupee") — use ₹ for currency in UI text.
