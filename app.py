@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from functools import wraps
 
 from flask import Flask, abort, redirect, render_template, request, session, url_for
+from flask_wtf.csrf import CSRFError, CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.db import get_db, init_db, seed_db
@@ -14,6 +15,32 @@ app = Flask(__name__)
 # Set SECRET_KEY in production. The random fallback is safe but logs everyone
 # out whenever the app restarts.
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+# Send the session cookie over HTTPS only in production (the dev server is plain HTTP).
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("WEBSITE_SITE_NAME"))
+# Every POST form must carry a valid {{ csrf_token() }}.
+# Tokens stay valid for the whole login session instead of expiring after an hour.
+app.config["WTF_CSRF_TIME_LIMIT"] = None
+csrf = CSRFProtect(app)
+
+
+@app.errorhandler(CSRFError)
+def csrf_error(e):
+    return render_template(
+        "error.html",
+        title="Please try again",
+        message="This form expired or came from another site. Go back, refresh the page and resubmit.",
+    ), 400
+
+
+@app.errorhandler(404)
+def not_found(e):
+    return render_template(
+        "error.html",
+        title="Page not found",
+        message="That page doesn't exist, or you don't have access to it.",
+    ), 404
 
 
 # ------------------------------------------------------------------ #
