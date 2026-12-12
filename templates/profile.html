@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}{{ user.name }} — Spendly{% endblock %}
+
+{% block content %}
+
+<section class="profile-section">
+
+    <div class="profile-header">
+        <div>
+            <h1 class="profile-title">Hi, {{ user.name }}</h1>
+            <p class="profile-meta">
+                {{ user.email }} · Member since {{ user.created_at | datefmt("%B %Y") }}
+            </p>
+        </div>
+        <a href="{{ url_for('add_expense') }}" class="btn-primary">+ Add expense</a>
+    </div>
+
+    <div class="stat-grid">
+        <div class="stat-card">
+            <span class="stat-label">Total spent</span>
+            <span class="stat-value">{{ total | inr }}</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-label">Expenses logged</span>
+            <span class="stat-value">{{ expense_count }}</span>
+        </div>
+        <div class="stat-card">
+            <span class="stat-label">Top category</span>
+            <span class="stat-value">{{ categories[0].category if categories else "—" }}</span>
+        </div>
+    </div>
+
+    {% if expense_count %}
+    <div class="profile-grid">
+
+        <div class="panel">
+            <h2 class="panel-title">Spending by category</h2>
+            {% set max_total = categories[0].total %}
+            {% set bar_styles = ["", "mock-bar-2", "mock-bar-3", "mock-bar-4"] %}
+            <div class="mock-bars">
+                {% for c in categories %}
+                <div class="category-row">
+                    <span class="mock-cat">{{ c.category }}</span>
+                    <div class="mock-bar-track">
+                        <div class="mock-bar {{ bar_styles[loop.index0 % 4] }}"
+                             style="width: {{ (c.total / max_total * 100) | round(1) }}%"></div>
+                    </div>
+                    <span class="mock-amt">{{ c.total | inr }}</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2 class="panel-title">Recent expenses</h2>
+            <table class="expense-table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Description</th>
+                        <th>Category</th>
+                        <th class="num">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for e in recent %}
+                    <tr>
+                        <td class="nowrap">{{ e.date | datefmt }}</td>
+                        <td>{{ e.description or "—" }}</td>
+                        <td><span class="category-tag">{{ e.category }}</span></td>
+                        <td class="num">{{ e.amount | inr }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+    </div>
+    {% else %}
+    <div class="panel empty-state">
+        <h2 class="panel-title">No expenses yet</h2>
+        <p>Log your first expense to see where your money goes.</p>
+        <a href="{{ url_for('add_expense') }}" class="btn-primary">+ Add your first expense</a>
+    </div>
+    {% endif %}
+
+</section>
+
+{% endblock %}

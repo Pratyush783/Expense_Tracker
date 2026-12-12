@@ -1,6 +1,7 @@
 import os
 import secrets
 import sqlite3
+from datetime import datetime
 
 from flask import Flask, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -11,6 +12,33 @@ app = Flask(__name__)
 # Set SECRET_KEY in production. The random fallback is safe but logs everyone
 # out whenever the app restarts.
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+
+
+# ------------------------------------------------------------------ #
+# Template filters                                                    #
+# ------------------------------------------------------------------ #
+
+@app.template_filter("inr")
+def format_inr(value):
+    """Format a number as Indian rupees, e.g. 123456.5 -> '₹1,23,456.50'."""
+    rupees, paise = f"{abs(float(value)):.2f}".split(".")
+    if len(rupees) > 3:
+        head, tail = rupees[:-3], rupees[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        rupees = ",".join(groups + [tail])
+    sign = "-" if float(value) < 0 else ""
+    return f"{sign}₹{rupees}" + ("" if paise == "00" else f".{paise}")
+
+
+@app.template_filter("datefmt")
+def format_date(value, fmt="%d %b %Y"):
+    """Format an ISO date or datetime string, e.g. '2026-12-06' -> '06 Dec 2026'."""
+    return datetime.strptime(value[:10], "%Y-%m-%d").strftime(fmt)
 
 # Create tables on startup (no-op if they already exist).
 init_db()
@@ -91,14 +119,52 @@ def logout():
     return redirect(url_for("landing"))
 
 
+@app.route("/profile")
+def profile():
+    user_id = session.get("user_id")
+    if not user_id:
+        return redirect(url_for("login"))
+
+    conn = get_db()
+    try:
+        user = conn.execute(
+            "SELECT name, email, created_at FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if user is None:  # account no longer exists
+            session.clear()
+            return redirect(url_for("login"))
+
+        totals = conn.execute(
+            "SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total"
+            " FROM expenses WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        categories = conn.execute(
+            "SELECT category, SUM(amount) AS total FROM expenses WHERE user_id = ?"
+            " GROUP BY category ORDER BY total DESC",
+            (user_id,),
+        ).fetchall()
+        recent = conn.execute(
+            "SELECT date, description, category, amount FROM expenses"
+            " WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT 10",
+            (user_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    return render_template(
+        "profile.html",
+        user=user,
+        total=totals["total"],
+        expense_count=totals["count"],
+        categories=categories,
+        recent=recent,
+    )
+
+
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #
-
-@app.route("/profile")
-def profile():
-    return "Profile page — coming in Step 4"
-
 
 @app.route("/expenses/add")
 def add_expense():
