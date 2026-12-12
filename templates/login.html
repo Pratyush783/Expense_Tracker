@@ -26,7 +26,10 @@
                            required autofocus>
                 </div>
                 <div class="form-group">
-                    <label for="password">Password</label>
+                    <label for="password" class="label-row">
+                        Password
+                        <a href="{{ url_for('forgot_password') }}">Forgot password?</a>
+                    </label>
                     <input type="password" id="password" name="password"
                            class="form-input" placeholder="Your password"
                            required>

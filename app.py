@@ -1,12 +1,15 @@
 import os
 import secrets
+import smtplib
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from email.message import EmailMessage
 from functools import wraps
 
 from flask import Flask, abort, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from database.db import get_db, init_db, seed_db
@@ -212,6 +215,81 @@ def amount_for_input(amount):
     return f"{amount:.2f}".rstrip("0").rstrip(".")
 
 
+# ------------------------------------------------------------------ #
+# Password reset                                                      #
+# ------------------------------------------------------------------ #
+
+RESET_TOKEN_MAX_AGE = 60 * 60  # 1 hour
+
+
+def _reset_serializer():
+    return URLSafeTimedSerializer(app.config["SECRET_KEY"], salt="password-reset")
+
+
+def make_reset_token(user):
+    # Including part of the current hash makes the link stop working once the
+    # password changes, so each link can only be used once.
+    return _reset_serializer().dumps({"uid": user["id"], "h": user["password_hash"][-16:]})
+
+
+def user_from_reset_token(conn, token):
+    """Return the user for a valid token, or None if it's invalid, expired or used."""
+    try:
+        data = _reset_serializer().loads(token, max_age=RESET_TOKEN_MAX_AGE)
+    except (SignatureExpired, BadSignature):
+        return None
+    user = conn.execute(
+        "SELECT id, name, password_hash FROM users WHERE id = ?", (data.get("uid"),)
+    ).fetchone()
+    if user is None or user["password_hash"][-16:] != data.get("h"):
+        return None
+    return user
+
+
+def external_url(endpoint, **values):
+    """Absolute URL for emails. Uses APP_BASE_URL, never the request's Host header,
+    so a forged Host can't make reset emails point at another site."""
+    base = os.environ.get("APP_BASE_URL", "").rstrip("/")
+    if not base:
+        if not app.debug and not app.testing:
+            raise RuntimeError("APP_BASE_URL must be set to send emails in production")
+        base = request.host_url.rstrip("/")
+    return base + url_for(endpoint, **values)
+
+
+def send_email(to, subject, body):
+    """Send a plain-text email via SMTP (MAIL_* env vars). Returns True if sent."""
+    server = os.environ.get("MAIL_SERVER")
+    if not server:
+        if app.debug:
+            print(f"\n--- Email to {to} (MAIL_SERVER not set) ---\n{subject}\n\n{body}\n---\n", flush=True)
+        else:
+            app.logger.error("MAIL_SERVER is not set; could not send %r", subject)
+        return False
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = os.environ.get("MAIL_FROM") or os.environ.get("MAIL_USERNAME")
+    msg["To"] = to
+    msg.set_content(body)
+
+    port = int(os.environ.get("MAIL_PORT", "587"))
+    try:
+        if port == 465:
+            smtp = smtplib.SMTP_SSL(server, port, timeout=15)
+        else:
+            smtp = smtplib.SMTP(server, port, timeout=15)
+            smtp.starttls()
+        with smtp:
+            if os.environ.get("MAIL_USERNAME"):
+                smtp.login(os.environ["MAIL_USERNAME"], os.environ.get("MAIL_PASSWORD", ""))
+            smtp.send_message(msg)
+    except (OSError, smtplib.SMTPException):
+        app.logger.exception("Sending email %r failed", subject)
+        return False
+    return True
+
+
 @app.template_filter("inr")
 def format_inr(value):
     """Format a number as Indian rupees, e.g. 123456.5 -> '₹1,23,456.50'."""
@@ -306,6 +384,71 @@ def login():
 
     if user is None or not check_password_hash(user["password_hash"], password):
         return render_template("login.html", error="Invalid email or password.")
+
+    session.clear()
+    session["user_id"] = user["id"]
+    session["user_name"] = user["name"]
+    return redirect(url_for("profile"))
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if request.method == "GET":
+        return render_template("forgot_password.html")
+
+    email = request.form.get("email", "").strip().lower()
+    conn = get_db()
+    try:
+        user = conn.execute(
+            "SELECT id, name, email, password_hash FROM users WHERE email = ?", (email,)
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if user is not None:
+        try:
+            link = external_url("reset_password", token=make_reset_token(user))
+        except RuntimeError:
+            app.logger.exception("Cannot build password reset link")
+            return render_template("forgot_password.html", sent=True)
+        send_email(
+            user["email"],
+            "Reset your Spendly password",
+            f"Hi {user['name']},\n\n"
+            f"Someone (hopefully you) asked to reset your Spendly password.\n"
+            f"Open this link within 1 hour to choose a new one:\n\n{link}\n\n"
+            f"If you didn't ask for this, you can ignore this email; "
+            f"your password won't change.\n\n— Spendly",
+        )
+
+    # Same response whether or not the account exists, so the form can't be
+    # used to find out who has an account.
+    return render_template("forgot_password.html", sent=True)
+
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+def reset_password(token):
+    conn = get_db()
+    try:
+        user = user_from_reset_token(conn, token)
+        if user is None:
+            return render_template("reset_password.html", invalid=True), 400
+
+        if request.method == "GET":
+            return render_template("reset_password.html")
+
+        password = request.form.get("password", "")
+        if len(password) < 8:
+            return render_template(
+                "reset_password.html", error="Password must be at least 8 characters."
+            )
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (generate_password_hash(password, method="pbkdf2:sha256"), user["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
     session.clear()
     session["user_id"] = user["id"]

@@ -476,6 +476,20 @@ select.form-input {
 
 .link-danger { color: var(--danger) !important; }
 
+.label-row { display: flex !important; justify-content: space-between; align-items: baseline; }
+.label-row a { font-weight: 400; font-size: 0.8rem; color: var(--accent); }
+.label-row a:hover { text-decoration: underline; }
+
+.auth-notice {
+    background: var(--accent-light);
+    color: var(--accent);
+    border: 1px solid #cfe0d5;
+    border-radius: var(--radius-sm);
+    padding: 0.875rem 1rem;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
 .sr-only {
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip: rect(0 0 0 0); white-space: nowrap;
