@@ -2,6 +2,8 @@ import os
 import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from functools import wraps
 
 from flask import Flask, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -99,6 +101,68 @@ def monthly_summary(conn, user_id, today, months=6):
         "average": sum(m["total"] for m in result) / months,
         "change": change,
     }
+
+
+# ------------------------------------------------------------------ #
+# Expenses                                                            #
+# ------------------------------------------------------------------ #
+
+CATEGORIES = [
+    "Food", "Transport", "Bills", "Shopping",
+    "Entertainment", "Health", "Education", "Other",
+]
+MAX_AMOUNT = Decimal("10000000")  # ₹1 crore
+MAX_DESCRIPTION = 200
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id"):
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def parse_expense_form(form):
+    """Validate an expense form. Returns (values, error); values is None on error."""
+    raw_amount = form.get("amount", "").strip().replace(",", "")
+    category = form.get("category", "")
+    raw_date = form.get("date", "").strip()
+    description = form.get("description", "").strip()
+
+    try:
+        amount = Decimal(raw_amount)
+    except InvalidOperation:
+        return None, "Please enter the amount as a number, e.g. 450 or 99.50."
+    if not amount.is_finite() or amount <= 0:
+        return None, "The amount must be more than ₹0."
+    if amount > MAX_AMOUNT:
+        return None, "The amount can't be more than ₹1,00,00,000."
+    if amount != amount.quantize(Decimal("0.01")):
+        return None, "The amount can have at most 2 decimal places."
+
+    if category not in CATEGORIES:
+        return None, "Please choose a category."
+
+    try:
+        spent_on = date.fromisoformat(raw_date)
+    except ValueError:
+        return None, "Please enter a valid date."
+    if spent_on > today_ist():
+        return None, "The date can't be in the future."
+    if spent_on.year < 2000:
+        return None, "The date must be in the year 2000 or later."
+
+    if len(description) > MAX_DESCRIPTION:
+        return None, f"The description can be at most {MAX_DESCRIPTION} characters."
+
+    return {
+        "amount": float(amount),
+        "category": category,
+        "date": spent_on.isoformat(),
+        "description": description or None,
+    }, None
 
 
 @app.template_filter("inr")
@@ -267,14 +331,43 @@ def profile():
     )
 
 
+@app.route("/expenses/add", methods=["GET", "POST"])
+@login_required
+def add_expense():
+    today = today_ist().isoformat()
+    if request.method == "GET":
+        return render_template(
+            "expense_form.html", form={"date": today}, categories=CATEGORIES, today=today
+        )
+
+    values, error = parse_expense_form(request.form)
+    if error:
+        return render_template(
+            "expense_form.html", form=request.form, categories=CATEGORIES,
+            today=today, error=error,
+        )
+
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO expenses (user_id, amount, category, date, description)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (session["user_id"], values["amount"], values["category"],
+             values["date"], values["description"]),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:  # the account no longer exists
+        session.clear()
+        return redirect(url_for("login"))
+    finally:
+        conn.close()
+
+    return redirect(url_for("profile"))
+
+
 # ------------------------------------------------------------------ #
 # Placeholder routes — students will implement these                  #
 # ------------------------------------------------------------------ #
-
-@app.route("/expenses/add")
-def add_expense():
-    return "Add expense — coming in Step 7"
-
 
 @app.route("/expenses/<int:id>/edit")
 def edit_expense(id):
